@@ -101,17 +101,22 @@ var (
 	)
 	snapshot_vm_count = prometheus.NewDesc(
 		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_count"),
-		"The total number of backups per VM.",
+		"The number of finished backups per VM.",
+		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
+	)
+	snapshot_vm_incomplete_count = prometheus.NewDesc(
+		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_incomplete_count"),
+		"The number of backups per VM without a manifest, either still running or damaged.",
 		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
 	)
 	snapshot_vm_last_timestamp = prometheus.NewDesc(
 		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_last_timestamp"),
-		"The timestamp of the last backup of a VM.",
+		"The timestamp of the last finished backup of a VM.",
 		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
 	)
 	snapshot_vm_last_verify = prometheus.NewDesc(
 		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_last_verify"),
-		"The verify status of the last backup of a VM.",
+		"The verify status of the last finished backup of a VM.",
 		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
 	)
 	subscription_status = prometheus.NewDesc(
@@ -240,10 +245,13 @@ type NamespaceResponse struct {
 
 type SnapshotResponse struct {
 	Data []struct {
-		BackupType   string `json:"backup-type"`
-		BackupID     string `json:"backup-id"`
-		BackupTime   int64  `json:"backup-time"`
-		VMName       string `json:"comment"`
+		BackupType string `json:"backup-type"`
+		BackupID   string `json:"backup-id"`
+		BackupTime int64  `json:"backup-time"`
+		VMName     string `json:"comment"`
+		// Size is set from the manifest; PBS omits it while the backup is
+		// still being written (or when the manifest is unreadable).
+		Size         *uint64 `json:"size"`
 		Verification struct {
 			State string `json:"state"`
 		} `json:"verification"`
@@ -313,6 +321,7 @@ func (e *Exporter) Describe(ch chan<- *prometheus.Desc) {
 	ch <- used
 	ch <- snapshot_count
 	ch <- snapshot_vm_count
+	ch <- snapshot_vm_incomplete_count
 	ch <- snapshot_vm_last_timestamp
 	ch <- snapshot_vm_last_verify
 	ch <- subscription_info
@@ -831,13 +840,21 @@ func (e *Exporter) getNamespaceMetric(datastore string, namespace string, ch cha
 
 	// set snapshot metrics per backup group
 	for key, g := range aggregateSnapshots(response) {
+		ch <- prometheus.MustNewConstMetric(
+			snapshot_vm_count, prometheus.GaugeValue, float64(g.count), datastore, namespace, key.backupType, key.backupID, g.name,
+		)
+		ch <- prometheus.MustNewConstMetric(
+			snapshot_vm_incomplete_count, prometheus.GaugeValue, float64(g.incompleteCount), datastore, namespace, key.backupType, key.backupID, g.name,
+		)
+		// A group without any finished snapshot has no last backup; a zero
+		// timestamp would read as a backup from 1970.
+		if g.count == 0 {
+			continue
+		}
 		lastVerifyBool := 0
 		if g.lastVerify == "ok" {
 			lastVerifyBool = 1
 		}
-		ch <- prometheus.MustNewConstMetric(
-			snapshot_vm_count, prometheus.GaugeValue, float64(g.count), datastore, namespace, key.backupType, key.backupID, g.name,
-		)
 		ch <- prometheus.MustNewConstMetric(
 			snapshot_vm_last_timestamp, prometheus.GaugeValue, float64(g.lastTimeStamp), datastore, namespace, key.backupType, key.backupID, g.name,
 		)
@@ -857,14 +874,18 @@ type backupGroup struct {
 }
 
 type groupStats struct {
-	count         int
-	lastTimeStamp int64
-	lastVerify    string
-	name          string
+	count           int
+	incompleteCount int
+	lastTimeStamp   int64
+	lastVerify      string
+	name            string
 }
 
 // aggregateSnapshots counts the snapshots of each backup group and keeps the
-// verify state and comment of its newest snapshot.
+// verify state and comment of its newest finished snapshot. A snapshot
+// without a manifest (no size) is still being written or is damaged: it is
+// counted separately and never taken as the newest backup, so a hung backup
+// cannot make the group look fresh.
 func aggregateSnapshots(response SnapshotResponse) map[backupGroup]*groupStats {
 	groups := make(map[backupGroup]*groupStats)
 	for _, snapshot := range response.Data {
@@ -873,6 +894,10 @@ func aggregateSnapshots(response SnapshotResponse) map[backupGroup]*groupStats {
 		if !ok {
 			g = &groupStats{}
 			groups[key] = g
+		}
+		if snapshot.Size == nil {
+			g.incompleteCount++
+			continue
 		}
 		g.count++
 		if snapshot.BackupTime > g.lastTimeStamp {
