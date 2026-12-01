@@ -29,6 +29,15 @@ groups:
           summary: Last snapshot of vm is older than 2 days
           description: "Last snapshot of vm {{ $labels.vm_name }} is older than 2 days."
 
+      - alert: ProxmoxBackupSnapshotIncomplete
+        expr: 'pbs_snapshot_vm_incomplete_count > 0'
+        for: 12h
+        labels:
+          severity: warning
+        annotations:
+          summary: Proxmox snapshot without manifest for 12 hours
+          description: "{{ $labels.backup_type }}/{{ $labels.vm_id }} has a snapshot without a manifest for 12 hours: a hung backup or a damaged snapshot."
+
       - alert: ProxmoxBackupPoolDiskOutOfSpace
         expr: "pbs_used / pbs_size * 100 > 90"
         for: 2m
