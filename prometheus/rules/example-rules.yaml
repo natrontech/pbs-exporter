@@ -38,6 +38,38 @@ groups:
           summary: Proxmox snapshot without manifest for 12 hours
           description: "{{ $labels.backup_type }}/{{ $labels.vm_id }} has a snapshot without a manifest for 12 hours: a hung backup or a damaged snapshot."
 
+      - alert: ProxmoxBackupJobFailed
+        expr: "pbs_job_last_run_success == 0"
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Scheduled PBS job failed
+          description: "The last run of {{ $labels.type }} job {{ $labels.id }} on datastore {{ $labels.datastore }} failed."
+
+      # While a job is running, PBS computes next-run from the start of the
+      # current run, so it can be in the past. Running jobs are therefore
+      # excluded here (see ProxmoxBackupJobStuck).
+      - alert: ProxmoxBackupJobOverdue
+        expr: "time() > pbs_job_next_run_timestamp_seconds + 3600 unless on(type,id,datastore) pbs_job_running == 1"
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Scheduled PBS job overdue
+          description: "{{ $labels.type }} job {{ $labels.id }} on datastore {{ $labels.datastore }} did not run within an hour of its scheduled time."
+
+      # A job stuck mid-run: alert on the age of the current run instead of a
+      # long for:, which any scrape gap would reset.
+      - alert: ProxmoxBackupJobStuck
+        expr: "time() - pbs_job_last_run_start_timestamp_seconds > 12*3600 and on(type,id,datastore) pbs_job_running == 1"
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Scheduled PBS job stuck
+          description: "{{ $labels.type }} job {{ $labels.id }} on datastore {{ $labels.datastore }} is running for more than 12 hours."
+
       - alert: ProxmoxBackupPoolDiskOutOfSpace
         expr: "pbs_used / pbs_size * 100 > 90"
         for: 2m
