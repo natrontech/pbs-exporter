@@ -47,10 +47,11 @@ groups:
           summary: Scheduled PBS job failed
           description: "The last run of {{ $labels.type }} job {{ $labels.id }} on datastore {{ $labels.datastore }} failed."
 
-      # While a job is running, PBS pushes its next-run ahead, so an overdue
-      # next-run means the scheduler missed the job (e.g. PBS was down).
+      # While a job is running, PBS computes next-run from the start of the
+      # current run, so it can be in the past. Running jobs are therefore
+      # excluded here (see ProxmoxBackupJobStuck).
       - alert: ProxmoxBackupJobOverdue
-        expr: "time() > pbs_job_next_run_timestamp_seconds + 3600"
+        expr: "time() > pbs_job_next_run_timestamp_seconds + 3600 unless on(type,id,datastore) pbs_job_running == 1"
         for: 30m
         labels:
           severity: warning
