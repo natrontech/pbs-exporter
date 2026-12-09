@@ -14,7 +14,7 @@ import (
 func TestAggregateSnapshotsKeepsTypesApart(t *testing.T) {
 	body := `{"data":[
 		{"backup-type":"ct","backup-id":"101","backup-time":300,"comment":"Komodo","size":10,"verification":{"state":"ok"}},
-		{"backup-type":"ct","backup-id":"101","backup-time":200,"comment":"Komodo old","size":10,"verification":{"state":"failed"}},
+		{"backup-type":"ct","backup-id":"101","backup-time":200,"comment":"Komodo old","size":99,"verification":{"state":"failed"}},
 		{"backup-type":"vm","backup-id":"101","backup-time":100,"comment":"PDM","size":10,"verification":{"state":"failed"}}
 	]}`
 	var response SnapshotResponse
@@ -26,7 +26,7 @@ func TestAggregateSnapshotsKeepsTypesApart(t *testing.T) {
 		t.Fatalf("want 2 groups, got %d", len(groups))
 	}
 	ct := groups[backupGroup{"ct", "101"}]
-	if ct.count != 2 || ct.lastTimeStamp != 300 || ct.lastVerify != "ok" || ct.name != "Komodo" {
+	if ct.count != 2 || ct.lastTimeStamp != 300 || ct.lastSize != 10 || ct.lastVerify != "ok" || ct.name != "Komodo" {
 		t.Errorf("ct/101 = %+v", *ct)
 	}
 	vm := groups[backupGroup{"vm", "101"}]
@@ -53,7 +53,7 @@ func TestAggregateSnapshotsSkipsUnfinished(t *testing.T) {
 	groups := aggregateSnapshots(response)
 
 	vm := groups[backupGroup{"vm", "120"}]
-	if vm.count != 1 || vm.incompleteCount != 1 || vm.lastTimeStamp != 1795141915 || vm.lastVerify != "ok" || vm.name != "web01" {
+	if vm.count != 1 || vm.incompleteCount != 1 || vm.lastTimeStamp != 1795141915 || vm.lastSize != 10737419174 || vm.lastVerify != "ok" || vm.name != "web01" {
 		t.Errorf("running backup leaked into vm/120: %+v", *vm)
 	}
 
@@ -64,7 +64,7 @@ func TestAggregateSnapshotsSkipsUnfinished(t *testing.T) {
 
 	// A manifest with size 0 is finished; only a missing size means unfinished.
 	ct := groups[backupGroup{"ct", "200"}]
-	if ct.count != 1 || ct.incompleteCount != 0 || ct.lastTimeStamp != 50 {
+	if ct.count != 1 || ct.incompleteCount != 0 || ct.lastTimeStamp != 50 || ct.lastSize != 0 {
 		t.Errorf("ct/200 = %+v", *ct)
 	}
 }

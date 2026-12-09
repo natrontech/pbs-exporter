@@ -143,6 +143,25 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Value #C (lastNotNull)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "transparent",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Value #B (lastNotNull)"
             },
             "properties": [
@@ -304,6 +323,19 @@
           "instant": true,
           "range": false,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "builder",
+          "expr": "pbs_snapshot_vm_last_size_bytes{job=\"pbs-exporter\", instance=\"$instance\", namespace=~\"$namespace\", datastore=~\"$datastore\", vm_name=~\"$vmname\"}",
+          "format": "table",
+          "hide": false,
+          "instant": true,
+          "range": false,
+          "refId": "C"
         }
       ],
       "title": "Snapshot overview",
@@ -343,6 +375,12 @@
               "vm_name": {
                 "aggregations": [],
                 "operation": "groupby"
+              },
+              "Value #C": {
+                "aggregations": [
+                  "lastNotNull"
+                ],
+                "operation": "aggregate"
               }
             }
           }
@@ -357,12 +395,13 @@
             "excludeByName": {},
             "indexByName": {
               "Value #A (lastNotNull)": 5,
-              "Value #B (lastNotNull)": 6,
+              "Value #B (lastNotNull)": 7,
               "backup_type": 0,
               "datastore": 3,
               "namespace": 4,
               "vm_id": 1,
-              "vm_name": 2
+              "vm_name": 2,
+              "Value #C (lastNotNull)": 6
             },
             "renameByName": {
               "Value #A (lastNotNull)": "Last snapshot",
@@ -371,7 +410,8 @@
               "datastore": "Datastore",
               "namespace": "Namespace",
               "vm_id": "VM ID",
-              "vm_name": "VM name"
+              "vm_name": "VM name",
+              "Value #C (lastNotNull)": "Last size"
             }
           }
         },
@@ -1940,7 +1980,7 @@
         "type": "query"
       },
       {
-        "allValue": ".+",
+        "allValue": ".*",
         "current": {
           "selected": true,
           "text": [
@@ -1972,7 +2012,7 @@
         "type": "query"
       },
       {
-        "allValue": ".+",
+        "allValue": ".*",
         "current": {
           "selected": true,
           "text": [
