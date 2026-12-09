@@ -122,6 +122,11 @@ var (
 		"The timestamp of the last finished backup of a VM.",
 		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
 	)
+	snapshot_vm_last_size_bytes = prometheus.NewDesc(
+		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_last_size_bytes"),
+		"The logical size of the last finished backup of a VM in bytes, before deduplication.",
+		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
+	)
 	snapshot_vm_last_verify = prometheus.NewDesc(
 		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_last_verify"),
 		"The verify status of the last finished backup of a VM.",
@@ -375,6 +380,7 @@ func (e *Exporter) Describe(ch chan<- *prometheus.Desc) {
 	ch <- snapshot_vm_count
 	ch <- snapshot_vm_incomplete_count
 	ch <- snapshot_vm_last_timestamp
+	ch <- snapshot_vm_last_size_bytes
 	ch <- snapshot_vm_last_verify
 	ch <- job_running
 	ch <- job_last_run_success
@@ -921,6 +927,9 @@ func (e *Exporter) getNamespaceMetric(datastore string, namespace string, ch cha
 			snapshot_vm_last_timestamp, prometheus.GaugeValue, float64(g.lastTimeStamp), datastore, namespace, key.backupType, key.backupID, g.name,
 		)
 		ch <- prometheus.MustNewConstMetric(
+			snapshot_vm_last_size_bytes, prometheus.GaugeValue, float64(g.lastSize), datastore, namespace, key.backupType, key.backupID, g.name,
+		)
+		ch <- prometheus.MustNewConstMetric(
 			snapshot_vm_last_verify, prometheus.GaugeValue, float64(lastVerifyBool), datastore, namespace, key.backupType, key.backupID, g.name,
 		)
 	}
@@ -1089,12 +1098,13 @@ type groupStats struct {
 	count           int
 	incompleteCount int
 	lastTimeStamp   int64
+	lastSize        uint64
 	lastVerify      string
 	name            string
 }
 
 // aggregateSnapshots counts the snapshots of each backup group and keeps the
-// verify state and comment of its newest finished snapshot. A snapshot
+// verify state, size and comment of its newest finished snapshot. A snapshot
 // without a manifest (no size) is still being written or is damaged: it is
 // counted separately and never taken as the newest backup, so a hung backup
 // cannot make the group look fresh.
@@ -1114,6 +1124,7 @@ func aggregateSnapshots(response SnapshotResponse) map[backupGroup]*groupStats {
 		g.count++
 		if snapshot.BackupTime > g.lastTimeStamp {
 			g.lastTimeStamp = snapshot.BackupTime
+			g.lastSize = *snapshot.Size
 			g.lastVerify = snapshot.Verification.State
 			g.name = snapshot.VMName
 		}
