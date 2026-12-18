@@ -127,6 +127,11 @@ var (
 		"The verify status of the last finished backup of a VM.",
 		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
 	)
+	snapshot_vm_total_size_bytes = prometheus.NewDesc(
+		prometheus.BuildFQName(promNamespace, "", "snapshot_vm_total_size_bytes"),
+		"The total size of the finished backups of a VM, in bytes. PBS deduplicates at the chunk level, so this overstates the actual disk usage.",
+		[]string{"datastore", "namespace", "backup_type", "vm_id", "vm_name"}, nil,
+	)
 	job_running = prometheus.NewDesc(
 		prometheus.BuildFQName(promNamespace, "", "job_running"),
 		"Whether the scheduled job is currently running (1) or finished (0). Absent if the job never ran; not exposed for gc jobs.",
@@ -376,6 +381,7 @@ func (e *Exporter) Describe(ch chan<- *prometheus.Desc) {
 	ch <- snapshot_vm_incomplete_count
 	ch <- snapshot_vm_last_timestamp
 	ch <- snapshot_vm_last_verify
+	ch <- snapshot_vm_total_size_bytes
 	ch <- job_running
 	ch <- job_last_run_success
 	ch <- job_last_run_start_timestamp_seconds
@@ -923,6 +929,9 @@ func (e *Exporter) getNamespaceMetric(datastore string, namespace string, ch cha
 		ch <- prometheus.MustNewConstMetric(
 			snapshot_vm_last_verify, prometheus.GaugeValue, float64(lastVerifyBool), datastore, namespace, key.backupType, key.backupID, g.name,
 		)
+		ch <- prometheus.MustNewConstMetric(
+			snapshot_vm_total_size_bytes, prometheus.GaugeValue, float64(g.totalSize), datastore, namespace, key.backupType, key.backupID, g.name,
+		)
 	}
 
 	return nil
@@ -1090,6 +1099,7 @@ type groupStats struct {
 	incompleteCount int
 	lastTimeStamp   int64
 	lastVerify      string
+	totalSize       uint64
 	name            string
 }
 
@@ -1112,6 +1122,7 @@ func aggregateSnapshots(response SnapshotResponse) map[backupGroup]*groupStats {
 			continue
 		}
 		g.count++
+		g.totalSize += *snapshot.Size
 		if snapshot.BackupTime > g.lastTimeStamp {
 			g.lastTimeStamp = snapshot.BackupTime
 			g.lastVerify = snapshot.Verification.State

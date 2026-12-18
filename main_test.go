@@ -69,6 +69,30 @@ func TestAggregateSnapshotsSkipsUnfinished(t *testing.T) {
 	}
 }
 
+func TestAggregateSnapshotsSumsFinishedSizes(t *testing.T) {
+	body := `{"data":[
+		{"backup-type":"vm","backup-id":"120","backup-time":300,"comment":"web01","size":100,"verification":{"state":"ok"}},
+		{"backup-type":"vm","backup-id":"120","backup-time":200,"comment":"web01 old","size":250,"verification":{"state":"ok"}},
+		{"backup-type":"vm","backup-id":"120","backup-time":400,"files":[{"filename":"qemu-server.conf.blob"}]},
+		{"backup-type":"vm","backup-id":"9070","backup-time":400,"files":[{"filename":"qemu-server.conf.blob"}]}
+	]}`
+	var response SnapshotResponse
+	if err := json.Unmarshal([]byte(body), &response); err != nil {
+		t.Fatal(err)
+	}
+	groups := aggregateSnapshots(response)
+
+	// Finished snapshots add up; the one still running has no size yet and
+	// must not change the sum.
+	if got := groups[backupGroup{"vm", "120"}].totalSize; got != 350 {
+		t.Errorf("vm/120 totalSize = %d, want 350", got)
+	}
+	// A group with only unfinished snapshots has nothing to report.
+	if got := groups[backupGroup{"vm", "9070"}].totalSize; got != 0 {
+		t.Errorf("vm/9070 totalSize = %d, want 0", got)
+	}
+}
+
 // Fixtures recreated from real PBS 4.2.9 responses of the admin job
 // endpoints (no secrets, example datastores, job ids within the 32 chars
 // PBS allows); timestamps are unix seconds. The upids follow the PBS format
